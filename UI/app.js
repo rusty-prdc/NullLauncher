@@ -840,29 +840,6 @@ function applyHoliday(on) {
     }
     host.hidden = false;
   }
-  const count = document.getElementById("ny-count");
-  if (count) {
-    if (!on) {
-      count.hidden = true;
-    } else {
-      const now = new Date();
-      const year = now.getMonth() === 11 ? now.getFullYear() + 1 : now.getFullYear();
-      const target = new Date(year, 0, 1);
-      const days = Math.max(0, Math.ceil((target - now) / 86400000));
-      const text = days === 0
-        ? "<b>С Новым годом!</b> Пусть сборки запускаются с первого раза."
-        : "<b>До Нового года " + days + "</b> " + plural(days, "день", "дня", "дней");
-      count.innerHTML = '<span class="ny-count-ico">❄</span><span>' + text + "</span>";
-      count.hidden = false;
-    }
-  }
-}
-
-function plural(n, one, few, many) {
-  const m10 = n % 10, m100 = n % 100;
-  if (m10 === 1 && m100 !== 11) return one;
-  if (m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14)) return few;
-  return many;
 }
 
 function hexToRgb(h) {
