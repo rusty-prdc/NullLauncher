@@ -2,6 +2,18 @@
 
 English is the primary language for release notes. Russian translations follow each release.
 
+## 1.0.8 - 2026-12-14
+
+- Added a New Year theme: soft snowfall across the launcher, a blinking garland under the sidebar brand, a spinning snowflake and a countdown to New Year in the sidebar footer.
+- The theme is on by default and can be turned off in Settings → Appearance → "New Year theme". It also respects the global "Animations" switch and Windows reduced-motion preference.
+- Added a subtle festive highlight to the Play button; the theme works in both dark and light modes.
+
+### Русский
+
+- Добавлено новогоднее оформление: мягкий снегопад поверх лаунчера, мигающая гирлянда под названием в сайдбаре, вращающаяся снежинка и обратный отсчёт до Нового года в подвале сайдбара.
+- Оформление включено по умолчанию и отключается в «Настройки → Внешний вид → Новогоднее оформление». Оно также учитывает общий переключатель «Анимации» и настройку уменьшения движения Windows.
+- У кнопки «Играть» появился лёгкий праздничный блик; оформление работает и в тёмной, и в светлой теме.
+
 ## 1.0.7 - 2026-11-11
 
 - Redesigned the Modrinth project page: a header with metadata and category chips, and two columns (description, gallery and latest versions on the left; statistics, loaders, Minecraft versions and links on the right). Versions open with a button instead of tabs.

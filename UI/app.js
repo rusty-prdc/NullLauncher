@@ -13,6 +13,13 @@ const API_TIMEOUTS = {
   "instances.importMrpack": 1800000,
   "instances.repair": 1800000,
   "instances.restore": 1800000,
+  "instances.export": 1800000,
+  "instances.duplicate": 1800000,
+  "backups.create": 1800000,
+  "backups.restore": 1800000,
+  "settings.export": 900000,
+  /* первый запуск качает версию, библиотеки и ассеты — это дольше пяти минут */
+  "launch.start": 3600000,
   "accounts.check": 600000,
   "skins.add": 180000,
   "skins.apply": 120000,
@@ -797,6 +804,8 @@ function applySettings(s) {
   r.dataset.motion = s.animations === false ? "off" : "on";
   r.dataset.rounded = s.rounding || "normal";
   r.dataset.contrast = s.highContrast ? "high" : "normal";
+  r.dataset.holiday = s.newYear === false ? "off" : "on";
+  applyHoliday(s.newYear !== false);
   document.body.style.opacity = s.opacity && s.opacity < 100 ? String(s.opacity / 100) : "";
   const accent = s.accent || "#3ecf8e";
   r.style.setProperty("--accent", accent);
@@ -805,6 +814,55 @@ function applySettings(s) {
   r.style.setProperty("--accent-soft", hexA(accent, 0.14));
   r.style.setProperty("--accent-line", hexA(accent, 0.4));
   if (s.fontScale) r.style.setProperty("--fs", (13.5 * s.fontScale) + "px");
+}
+
+/* ---------------- новогоднее оформление ---------------- */
+function applyHoliday(on) {
+  const host = document.getElementById("ny-snow");
+  if (!host) return;
+  const reduced = window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const motionOff = document.documentElement.dataset.motion === "off";
+  if (!on || reduced || motionOff) {
+    host.innerHTML = "";
+    host.hidden = true;
+  } else {
+    if (!host.childElementCount) {
+      let html = "";
+      for (let i = 0; i < 54; i++) {
+        const left = (Math.random() * 100).toFixed(1);
+        const size = (2 + Math.random() * 4).toFixed(1);
+        const dur = (9 + Math.random() * 15).toFixed(1);
+        const delay = (-Math.random() * dur).toFixed(1);
+        const drift = (Math.random() * 90 - 45).toFixed(0);
+        html += `<i style="--l:${left}%;--s:${size}px;--d:${dur}s;--dl:${delay}s;--x:${drift}px"></i>`;
+      }
+      host.innerHTML = html;
+    }
+    host.hidden = false;
+  }
+  const count = document.getElementById("ny-count");
+  if (count) {
+    if (!on) {
+      count.hidden = true;
+    } else {
+      const now = new Date();
+      const year = now.getMonth() === 11 ? now.getFullYear() + 1 : now.getFullYear();
+      const target = new Date(year, 0, 1);
+      const days = Math.max(0, Math.ceil((target - now) / 86400000));
+      const text = days === 0
+        ? "<b>С Новым годом!</b> Пусть сборки запускаются с первого раза."
+        : "<b>До Нового года " + days + "</b> " + plural(days, "день", "дня", "дней");
+      count.innerHTML = '<span class="ny-count-ico">❄</span><span>' + text + "</span>";
+      count.hidden = false;
+    }
+  }
+}
+
+function plural(n, one, few, many) {
+  const m10 = n % 10, m100 = n % 100;
+  if (m10 === 1 && m100 !== 11) return one;
+  if (m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14)) return few;
+  return many;
 }
 
 function hexToRgb(h) {

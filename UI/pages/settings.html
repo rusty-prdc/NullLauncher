@@ -189,6 +189,7 @@
   var DEFAULTS = {
     theme: "dark", accent: "#3ecf8e", density: "normal", uiScale: 100, fontScale: 1.0,
     animations: true, rounding: "normal", opacity: 100, highContrast: false, cardSize: "normal",
+    newYear: true,
     startPage: "home", showSidebarLabels: true, language: "ru", confirmDelete: true,
     closeToTray: false, checkUpdatesOnStart: true, onboardingDone: false, expertMode: false,
     discordPresence: true, discordClientId: "",
@@ -211,7 +212,7 @@
   };
 
   var ACCENTS = ["#3ecf8e", "#4da3ff", "#8b5cf6", "#ef5b64", "#eea23c", "#22d3ee"];
-  var LOOK = { theme: 1, accent: 1, density: 1, uiScale: 1, fontScale: 1, animations: 1, rounding: 1, opacity: 1, highContrast: 1 };
+  var LOOK = { theme: 1, accent: 1, density: 1, uiScale: 1, fontScale: 1, animations: 1, rounding: 1, opacity: 1, highContrast: 1, newYear: 1 };
   var DEFS = {
     general: { title: "Общие", render: renderGeneral },
     appearance: { title: "Внешний вид", render: renderAppearance },
@@ -775,7 +776,8 @@
         row("opacity", "Прозрачность окна", "Непрозрачность окна приложения.",
           rng("opacity", 70, 100, 1, "%")) +
         row("animations", "Анимации", "Полностью отключает переходы и появление элементов.", sw("animations")) +
-        row("highContrast", "Высокий контраст", "Усиливает контраст текста и границ.", sw("highContrast"))) +
+        row("highContrast", "Высокий контраст", "Усиливает контраст текста и границ.", sw("highContrast")) +
+        row("newYear", "Новогоднее оформление", "Снегопад, гирлянда и обратный отсчёт до Нового года.", sw("newYear"))) +
       card("Сброс", "refresh",
         row("", "Сбросить оформление", "Вернуть тему, акцент, плотность, масштаб и скругление к значениям по умолчанию.",
           btn("Сбросить оформление", "reset-look", "", "refresh")));
@@ -791,7 +793,7 @@
   }
 
   async function resetLook() {
-    var keys = ["theme", "accent", "density", "uiScale", "fontScale", "rounding", "opacity", "animations", "highContrast"];
+    var keys = ["theme", "accent", "density", "uiScale", "fontScale", "rounding", "opacity", "animations", "highContrast", "newYear"];
     try {
       for (var i = 0; i < keys.length; i++) {
         var k = keys[i];

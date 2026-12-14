@@ -942,3 +942,90 @@ html[data-theme="light"] .banner.ok { color: #146c47; }
   color: var(--text-3); font-size: 13px; cursor: pointer; transition: border-color var(--t), color var(--t), background var(--t);
 }
 .wdb-add:hover { border-color: var(--accent-line); color: var(--text-2); background: var(--accent-soft); }
+
+/* ============================================================
+   Новогоднее оформление (html[data-holiday="on"])
+   ============================================================ */
+html[data-holiday="off"] .ny-garland,
+html[data-holiday="off"] .sb-flake,
+html[data-holiday="off"] .ny-count,
+html[data-holiday="off"] #ny-snow { display: none !important; }
+
+/* снегопад поверх окна, не перехватывает клики */
+#ny-snow {
+  position: fixed; inset: 0; z-index: 120; pointer-events: none;
+  overflow: hidden;
+}
+#ny-snow i {
+  position: absolute; top: -6vh; left: var(--l);
+  width: var(--s); height: var(--s); border-radius: 50%;
+  background: #fff; opacity: 0.72;
+  box-shadow: 0 0 4px rgba(255, 255, 255, 0.55);
+  animation: ny-fall var(--d) linear var(--dl) infinite;
+  will-change: transform;
+}
+#ny-snow i:nth-child(3n) { opacity: 0.42; filter: blur(1px); }
+#ny-snow i:nth-child(5n) { opacity: 0.9; }
+@keyframes ny-fall {
+  from { transform: translate3d(0, -8vh, 0); }
+  to   { transform: translate3d(var(--x), 112vh, 0); }
+}
+
+/* гирлянда под брендом в сайдбаре */
+.ny-garland {
+  display: flex; justify-content: space-between; align-items: center;
+  height: 16px; margin: -4px 14px 7px; padding: 0 2px;
+  border-top: 1px solid rgba(255, 255, 255, 0.12);
+  position: relative;
+}
+html[data-theme="light"] .ny-garland { border-top-color: rgba(12, 17, 26, 0.1); }
+.ny-garland i {
+  width: 6px; height: 6px; border-radius: 50%;
+  background: var(--c);
+  box-shadow: 0 0 7px var(--c), 0 0 2px #fff inset;
+  animation: ny-blink 2.6s ease-in-out infinite;
+}
+.ny-garland i:nth-child(2n) { animation-delay: 0.45s; }
+.ny-garland i:nth-child(3n) { animation-delay: 0.9s; }
+.ny-garland i:nth-child(4n) { animation-delay: 1.35s; }
+@keyframes ny-blink {
+  0%, 100% { opacity: 1; transform: translateY(1px); }
+  50% { opacity: 0.35; transform: translateY(0); }
+}
+
+/* снежинка у названия в сайдбаре */
+.sb-flake {
+  width: 17px; height: 17px; margin-left: auto; flex: 0 0 auto;
+  fill: none; stroke: #ffd75e; stroke-width: 1.5; stroke-linecap: round;
+  filter: drop-shadow(0 0 5px rgba(255, 215, 94, 0.55));
+  animation: ny-flake-spin 14s linear infinite;
+}
+@keyframes ny-flake-spin {
+  from { transform: rotate(0deg); }
+  to   { transform: rotate(360deg); }
+}
+
+/* обратный отсчёт в подвале сайдбара */
+.ny-count {
+  display: flex; align-items: center; gap: 7px;
+  margin: 0 0 10px; padding: 7px 10px;
+  border-radius: var(--r-sm);
+  background: linear-gradient(135deg, rgba(255, 90, 95, 0.16), rgba(255, 207, 92, 0.14));
+  border: 1px solid rgba(255, 207, 92, 0.3);
+  color: var(--text-2); font-size: 11.5px; line-height: 1.35;
+}
+.ny-count b { color: var(--text); font-weight: 650; }
+.ny-count .ny-count-ico { font-size: 14px; line-height: 1; }
+
+/* новогодний акцент на кнопке «Играть» */
+html[data-holiday="on"] .btn.play {
+  background-image: linear-gradient(120deg, rgba(255, 255, 255, 0.16), transparent 45%, rgba(255, 255, 255, 0.12));
+  box-shadow: 0 6px 20px rgba(62, 207, 142, 0.34), 0 0 0 1px rgba(255, 255, 255, 0.12) inset;
+}
+
+/* анимации выключены — снег и мигание не запускаем */
+html[data-motion="off"] #ny-snow i,
+html[data-motion="off"] .ny-garland i,
+html[data-motion="off"] .sb-flake { animation: none; }
+html[data-motion="off"] #ny-snow { display: none; }
+

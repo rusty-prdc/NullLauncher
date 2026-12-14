@@ -2,7 +2,7 @@
 
 A Minecraft launcher for Windows 10/11, built with .NET 8, WPF, WebView2, HTML/CSS/JavaScript and SQLite.
 
-**Current release:** [1.0.7](https://github.com/rusty-prdc/NullLauncher/releases/tag/v1.0.7) · **License:** MIT
+**Current release:** [1.0.8](https://github.com/rusty-prdc/NullLauncher/releases/tag/v1.0.8) · **License:** MIT
 
 ## Features
 
@@ -89,7 +89,7 @@ The data root can be changed under **Settings → Storage**.
 
 Лаунчер Minecraft для Windows 10/11 на .NET 8, WPF, WebView2, HTML/CSS/JavaScript и SQLite.
 
-**Текущий релиз:** [1.0.4](https://github.com/rusty-prdc/NullLauncher/releases/tag/v1.0.4) · **Лицензия:** MIT
+**Текущий релиз:** [1.0.7](https://github.com/rusty-prdc/NullLauncher/releases/tag/v1.0.7) · **Лицензия:** MIT
 
 ## Возможности
 
