@@ -533,9 +533,9 @@ public static class SystemIpc
     {
         var url = (p?.Str("url") ?? "").Trim();
         if (url.Length == 0) throw new LauncherException("Не указан адрес обновления");
-        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) ||
-            (uri.Scheme != Uri.UriSchemeHttps && uri.Scheme != Uri.UriSchemeHttp))
-            throw new LauncherException("Недопустимый адрес обновления", url);
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || !IsReleaseUrl(uri))
+            throw new LauncherException("Недопустимый адрес обновления",
+                "Установщик можно скачать только из релизов проекта на GitHub, и только по HTTPS:\n" + url);
 
         var dir = Path.Combine(s.Paths.TempDir, "update");
         Directory.CreateDirectory(dir);
@@ -595,6 +595,24 @@ public static class SystemIpc
         {
             throw new LauncherException("Не удалось запустить установщик", ex.Message, ex);
         }
+    }
+
+    /// <summary>
+    /// Адрес, с которого разрешено скачивать и запускать установщик: только релизы своего репозитория
+    /// (github.com/&lt;repo&gt;/releases/download/…) и файловые хосты GitHub. Иначе произвольный
+    /// http-адрес из UI превращался бы в запуск любого .exe.
+    /// </summary>
+    private static bool IsReleaseUrl(Uri uri)
+    {
+        if (!uri.Scheme.Equals(Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase)) return false;
+
+        var releasePrefix = $"/{GitHubRepo}/releases/download/";
+        if (uri.Host.Equals("github.com", StringComparison.OrdinalIgnoreCase) &&
+            uri.AbsolutePath.StartsWith(releasePrefix, StringComparison.OrdinalIgnoreCase))
+            return true;
+
+        return uri.Host.Equals("objects.githubusercontent.com", StringComparison.OrdinalIgnoreCase) ||
+               uri.Host.EndsWith(".githubusercontent.com", StringComparison.OrdinalIgnoreCase);
     }
 
     private static bool IsNewer(string remote, string local)

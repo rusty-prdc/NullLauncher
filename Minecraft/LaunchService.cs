@@ -39,7 +39,6 @@ public sealed class LaunchRequest
 {
     public string InstanceId { get; set; } = "";
     public bool SafeMode { get; set; }
-    public List<string>? OnlyMods { get; set; }
     public string? ServerIp { get; set; }
     public int? ServerPort { get; set; }
 }
@@ -57,18 +56,17 @@ public sealed class LaunchService
     private readonly Dictionary<string, CancellationTokenSource> _pending = new();
     private readonly Dictionary<string, LaunchStatus> _status = new();
     private readonly object _sync = new();
-    private readonly List<string> _safeModeMoved = new();
-    private string? _safeModeInstanceId;
+    /// <summary>Отложенные моды безопасного режима по сборкам: запусков может быть несколько.</summary>
+    private readonly Dictionary<string, List<string>> _safeModeMoved = new(StringComparer.OrdinalIgnoreCase);
+    private readonly object _safeModeSync = new();
 
     public LaunchService(Core.AppServices s, FileProvisioner provisioner)
     {
         _s = s;
         _provisioner = provisioner;
-        _provisioner.Progress += (stage, step, total, message) =>
-            EmitProgress(_currentInstanceId, stage, step, total, message);
+        _provisioner.Progress += (instanceId, stage, step, total, message) =>
+            EmitProgress(instanceId, stage, step, total, message);
     }
-
-    private string _currentInstanceId = "";
 
     public LaunchStatus Status(string instanceId)
     {
@@ -328,12 +326,29 @@ public sealed class LaunchService
 
     private static bool MatchesMc(string declared, string actual)
     {
-        // поддерживаем простые случаи: "1.21", "1.21.x", ">=1.20.1", "[1.20,1.21)", "1.20.1-1.21"
+        // поддерживаем: "1.21", "1.21.x", "1.21.*", ">=1.20.1", "<1.21", "~1.20.1",
+        // "[1.20,1.21)", "1.20-1.21", "1.20.1 || 1.21"
         declared = declared.Trim();
-        if (declared.EndsWith(".x", StringComparison.OrdinalIgnoreCase))
+        if (declared.Length == 0) return true;
+
+        if (declared.EndsWith(".x", StringComparison.OrdinalIgnoreCase) ||
+            declared.EndsWith(".*", StringComparison.OrdinalIgnoreCase))
             return actual.StartsWith(declared[..^2], StringComparison.OrdinalIgnoreCase);
-        if (declared.Contains('*')) return actual.StartsWith(declared.Replace("*", ""), StringComparison.OrdinalIgnoreCase);
-        if (declared.Contains("..") || declared.Contains(",") || declared.StartsWith('[') || declared.StartsWith('('))
+
+        if (declared.Contains('*'))
+            return actual.StartsWith(declared.Replace("*", ""), StringComparison.OrdinalIgnoreCase);
+
+        // альтернативы: "1.20.1 || 1.20.2"
+        if (declared.Contains("||"))
+            return declared.Split("||", StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .Any(part => MatchesMc(part, actual));
+
+        // операторы сравнения (Maven/Modrinth): >=, >, <=, <, =, ~, ^
+        var compared = TryOperator(declared, actual);
+        if (compared is not null) return compared.Value;
+
+        if (declared.Contains("..") || declared.Contains(',') ||
+            declared.StartsWith('[') || declared.StartsWith('('))
         {
             var nums = System.Text.RegularExpressions.Regex.Matches(declared, @"\d+(\.\d+)+")
                 .Select(m => m.Value).ToList();
@@ -346,14 +361,41 @@ public sealed class LaunchService
             }
             return cmp;
         }
+
         if (declared.Contains('-'))
         {
             var parts = declared.Split('-');
             return CompareVersion(actual, parts[0]) >= 0 &&
                    CompareVersion(actual, parts[1]) <= 0;
         }
+
         return actual.Equals(declared, StringComparison.OrdinalIgnoreCase) ||
                actual.StartsWith(declared, StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>Строка вида "&gt;=1.20.1" → сравнение версий; null, если это не выражение с оператором.</summary>
+    private static bool? TryOperator(string declared, string actual)
+    {
+        foreach (var op in new[] { ">=", "<=", "!=", ">", "<", "=", "~", "^" })
+        {
+            if (!declared.StartsWith(op, StringComparison.Ordinal)) continue;
+            var target = declared[op.Length..].Trim();
+            if (target.Length == 0 || !System.Text.RegularExpressions.Regex.IsMatch(target, @"^\d+(\.\d+)*$"))
+                return null;
+            var c = CompareVersion(actual, target);
+            return op switch
+            {
+                ">=" => c >= 0,
+                "<=" => c <= 0,
+                ">" => c > 0,
+                "<" => c < 0,
+                "=" => c == 0,
+                "!=" => c != 0,
+                // ~1.20.1 и ^1.20 означают «начиная с этой версии» (верхняя граница не учитывается)
+                _ => c >= 0,
+            };
+        }
+        return null;
     }
 
     private static int CompareVersion(string a, string b)
@@ -395,7 +437,6 @@ public sealed class LaunchService
             _pending[req.InstanceId] = launchCts;
             _status[req.InstanceId] = new LaunchStatus { State = "preparing", StartedAt = DateTime.UtcNow };
         }
-        _currentInstanceId = req.InstanceId;
         ct = launchCts.Token;
         // сразу сообщаем всем страницам, что сборка запускается (иначе UI считал, что ничего не происходит)
         _s.Emit("launch.state", new
@@ -408,7 +449,6 @@ public sealed class LaunchService
         });
 
         var safeMode = req.SafeMode || inst.SafeMode || _s.Settings.Get("safeModeByDefault", false);
-        var state = Status(req.InstanceId);
         var startedWall = DateTime.UtcNow;
         var gameStart = startedWall; // фактический старт процесса игры (без времени подготовки/скачивания)
         string? error = null;
@@ -487,6 +527,15 @@ public sealed class LaunchService
                        ?? throw new LauncherException("Не удалось запустить процесс Java", javaExe);
             gameStart = DateTime.UtcNow;
 
+            // подписываемся на вывод сразу после старта: иначе первые строки (в них обычно и лежит
+            // причина падения) остаются в буфере и теряются, пока ставим Rich Presence
+            var logFile = Path.Combine(inst.LogsDir, $"launcher-{DateTime.Now:yyyyMMdd_HHmmss}.log");
+            try { Directory.CreateDirectory(inst.LogsDir); } catch (Exception logEx) { Log.Debug($"Папка логов: {logEx.Message}"); }
+            proc.OutputDataReceived += (_, e) => ForwardLog(req.InstanceId, e.Data, "INFO", logFile);
+            proc.ErrorDataReceived += (_, e) => ForwardLog(req.InstanceId, e.Data, "ERROR", logFile);
+            proc.BeginOutputReadLine();
+            proc.BeginErrorReadLine();
+
             lock (_sync)
             {
                 _running[req.InstanceId] = proc;
@@ -504,14 +553,6 @@ public sealed class LaunchService
             };
             _s.Discord.SetGamePresence(inst.Name, inst.McVersion, loaderLabel);
             started?.TrySetResult();
-
-            var logFile = Path.Combine(inst.LogsDir, $"launcher-{DateTime.Now:yyyyMMdd_HHmmss}.log");
-            Directory.CreateDirectory(inst.LogsDir);
-
-            proc.OutputDataReceived += (_, e) => ForwardLog(req.InstanceId, e.Data, "INFO", logFile);
-            proc.ErrorDataReceived += (_, e) => ForwardLog(req.InstanceId, e.Data, "ERROR", logFile);
-            proc.BeginOutputReadLine();
-            proc.BeginErrorReadLine();
 
             await proc.WaitForExitAsync(ct).ConfigureAwait(false);
             var exit = proc.ExitCode;
@@ -544,14 +585,23 @@ public sealed class LaunchService
         }
         catch (OperationCanceledException) when (launchCts.IsCancellationRequested)
         {
-            // пользователь нажал «Остановить» во время подготовки (скачивание файлов) — это не ошибка
+            // пользователь нажал «Остановить» во время подготовки (скачивание файлов) — это не ошибка.
+            // Если отмена пришла уже во время игры, процесс нельзя оставлять «бесхозным»: иначе
+            // статус станет idle, а java продолжит работать и остановить его из UI будет нечем.
+            Process? orphan = null;
             lock (_sync)
             {
+                _running.TryGetValue(req.InstanceId, out orphan);
                 _running.Remove(req.InstanceId);
                 _status[req.InstanceId] = new LaunchStatus
                 {
                     State = "idle", StartedAt = startedWall, EndedAt = DateTime.UtcNow,
                 };
+            }
+            if (orphan is not null)
+            {
+                try { if (!orphan.HasExited) orphan.Kill(entireProcessTree: true); }
+                catch (Exception killEx) { Log.Warn($"Остановка после отмены: {killEx.Message}"); }
             }
             _s.Emit("launch.state", new { instanceId = req.InstanceId, state = "idle", exitCode = (int?)null, error = (string?)null });
             _s.Discord.ClearGamePresence();
@@ -579,7 +629,7 @@ public sealed class LaunchService
         }
         finally
         {
-            if (_safeModeInstanceId == inst.Id) DisableSafeMode(inst);
+            if (_safeModeMoved.Count > 0) DisableSafeMode(inst);
             lock (_sync) _pending.Remove(req.InstanceId);
             launchCts.Dispose();
         }
@@ -620,7 +670,7 @@ public sealed class LaunchService
             ["version_type"] = node.Type,
             ["natives_directory"] = nativesDir,
             ["launcher_name"] = "nulllauncher",
-            ["launcher_version"] = "1.0.0",
+            ["launcher_version"] = LauncherVersion,
             ["classpath"] = classpath,
             ["library_directory"] = _s.Paths.LibrariesDir,
             ["classpath_separator"] = Path.PathSeparator.ToString(),
@@ -636,6 +686,9 @@ public sealed class LaunchService
             ["quickPlayDemo"] = "",
         };
     }
+
+    private static readonly string LauncherVersion =
+        (typeof(LaunchService).Assembly.GetName().Version ?? new Version(1, 0, 0)).ToString(3);
 
     /// <summary>
     /// Возможности лаунчера для правил Minecraft. is_demo_user всегда false — иначе игра
@@ -881,32 +934,36 @@ public sealed class LaunchService
     {
         try
         {
-            _safeModeMoved.Clear();
             if (!Directory.Exists(inst.ModsDir)) return;
+            var moved = new List<string>();
             foreach (var f in Directory.EnumerateFiles(inst.ModsDir, "*.jar"))
             {
                 var target = f + ".disabled";
                 File.Move(f, target, true);
-                _safeModeMoved.Add(target);
+                moved.Add(target);
             }
-            _safeModeInstanceId = inst.Id;
-            Log.Info($"Безопасный режим: отключено модов {_safeModeMoved.Count}");
+            lock (_safeModeSync) _safeModeMoved[inst.Id] = moved;
+            Log.Info($"Безопасный режим: отключено модов {moved.Count} ({inst.Name})");
         }
         catch (Exception ex) { Log.Warn($"Безопасный режим: {ex.Message}"); }
     }
 
     private void DisableSafeMode(Instances.InstanceRecord inst)
     {
+        List<string> moved;
+        lock (_safeModeSync)
+        {
+            if (!_safeModeMoved.TryGetValue(inst.Id, out moved!)) return;
+            _safeModeMoved.Remove(inst.Id);
+        }
         try
         {
-            foreach (var target in _safeModeMoved)
+            foreach (var target in moved)
             {
                 if (File.Exists(target))
                     File.Move(target, target[..^9], true);
             }
-            _safeModeMoved.Clear();
-            _safeModeInstanceId = null;
-            Log.Info("Безопасный режим завершён, моды возвращены");
+            Log.Info($"Безопасный режим завершён, моды возвращены ({inst.Name})");
         }
         catch (Exception ex) { Log.Warn($"Возврат модов: {ex.Message}"); }
     }

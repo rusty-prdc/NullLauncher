@@ -52,6 +52,7 @@ public static class InstanceRepository
               width=excluded.width, height=excluded.height, fullscreen=excluded.fullscreen, vsync=excluded.vsync,
               fps_limit=excluded.fps_limit, server_ip=excluded.server_ip, server_port=excluded.server_port,
               account_uuid=excluded.account_uuid, safe_mode=excluded.safe_mode,
+              dir=excluded.dir,
               modpack_name=excluded.modpack_name, modpack_version=excluded.modpack_version,
               modpack_project_id=excluded.modpack_project_id, modpack_version_id=excluded.modpack_version_id,
               last_played_at=excluded.last_played_at, play_time_ms=excluded.play_time_ms,
@@ -73,6 +74,26 @@ public static class InstanceRepository
     public static List<string> GroupIdsOf(string instanceId)
         => Database.DatabaseService.Query<string>(
             "SELECT group_id FROM group_instances WHERE instance_id=@id ORDER BY sort_order", new { id = instanceId });
+
+    /// <summary>Все связи сборка → группы одним запросом (список сборок не должен делать N+1 запросов).</summary>
+    public static Dictionary<string, List<string>> GroupIdsMap()
+    {
+        var map = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
+        foreach (var row in Database.DatabaseService.Query<GroupLink>(
+                     "SELECT instance_id AS InstanceId, group_id AS GroupId FROM group_instances ORDER BY sort_order"))
+        {
+            if (!map.TryGetValue(row.InstanceId, out var list))
+                map[row.InstanceId] = list = new List<string>();
+            list.Add(row.GroupId);
+        }
+        return map;
+    }
+
+    private sealed class GroupLink
+    {
+        public string InstanceId { get; set; } = "";
+        public string GroupId { get; set; } = "";
+    }
 
     /* Для восстановления из папок — внутри внешней транзакции */
     public static void Insert(Microsoft.Data.Sqlite.SqliteConnection c, InstanceRecord r, string dir)

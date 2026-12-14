@@ -35,7 +35,6 @@ public static class LaunchIpc
                 SafeMode = p?.Bool("safeMode", false) ?? false,
                 ServerIp = server?.Str("ip") ?? p?.Str("serverIp"),
                 ServerPort = port,
-                OnlyMods = p?.StrList("onlyMods"),
             };
 
             // отвечаем, когда процесс игры реально стартовал; дальше события идут событиями

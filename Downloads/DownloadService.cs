@@ -189,6 +189,8 @@ public sealed class DownloadService : IDisposable
         if (!_items.TryGetValue(id, out var item)) return;
         if (item.State is not (DownloadState.Paused or DownloadState.Cancelled or DownloadState.Error)) return;
         item.Error = null;
+        // без сброса флага воркер увидит PauseRequested и сразу снова поставит загрузку на паузу
+        item.PauseRequested = false;
         item.State = DownloadState.Queued;
         item.Tcs = new TaskCompletionSource<DownloadItem>(TaskCreationOptions.RunContinuationsAsynchronously);
         _byTarget[item.Target] = item;
@@ -217,8 +219,7 @@ public sealed class DownloadService : IDisposable
         if (removed > 0)
         {
             Database.DatabaseService.Execute(
-                "DELETE FROM downloads WHERE state IN ('done','error','cancelled') AND @hidden = 0",
-                new { hidden = 0 });
+                "DELETE FROM downloads WHERE state IN ('done','error','cancelled')");
             Emit(force: true);
         }
         return removed;
@@ -271,6 +272,8 @@ public sealed class DownloadService : IDisposable
     /// <summary>Обёртка с блокировкой на конкретный файл: одна попытка загрузки на путь.</summary>
     private async Task RunAsync(DownloadItem item, CancellationToken ct)
     {
+        // Семафоры не удаляем: раньше удаление «пустого» семафора гонялось с новой попыткой
+        // и две загрузки могли писать один .part. Пустые семафоры весят копейки.
         var gate = _targetLocks.GetOrAdd(item.Target, _ => new SemaphoreSlim(1, 1));
         await gate.WaitAsync().ConfigureAwait(false);
         try
@@ -280,7 +283,6 @@ public sealed class DownloadService : IDisposable
         finally
         {
             gate.Release();
-            if (gate.CurrentCount == 1) _targetLocks.TryRemove(item.Target, out _);
             if (item.State is DownloadState.Done or DownloadState.Cancelled or DownloadState.Error)
                 ReleaseTarget(item);
         }

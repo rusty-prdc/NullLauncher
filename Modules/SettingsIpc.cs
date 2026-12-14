@@ -70,7 +70,26 @@ public static class SettingsIpc
             foreach (var f in Directory.EnumerateFiles(s.Paths.ConfigDir, "*", SearchOption.AllDirectories))
                 zip.CreateEntryFromFile(f, Path.Combine("config", Path.GetRelativePath(s.Paths.ConfigDir, f)));
 
-            zip.CreateEntryFromFile(s.Paths.DatabaseFile, "database/launcher.db");
+            // БД копируем через SQLite backup: лаунчер работает в WAL, и файл без checkpoint
+            // не содержит свежих записей (аккаунты, история запусков)
+            var dbCopy = Path.Combine(Path.GetTempPath(), $"nulllauncher-export-{Guid.NewGuid():N}.db");
+            try
+            {
+                using (var src = new Microsoft.Data.Sqlite.SqliteConnection(
+                           $"Data Source={s.Paths.DatabaseFile};Mode=ReadOnly;Pooling=False"))
+                using (var dst = new Microsoft.Data.Sqlite.SqliteConnection(
+                           $"Data Source={dbCopy};Pooling=False"))
+                {
+                    src.Open();
+                    dst.Open();
+                    src.BackupDatabase(dst);
+                }
+                zip.CreateEntryFromFile(dbCopy, "database/launcher.db");
+            }
+            finally
+            {
+                try { if (File.Exists(dbCopy)) File.Delete(dbCopy); } catch { /* временный файл подчистит система */ }
+            }
 
             foreach (var d in new[] { s.Paths.ProfilesDir, s.Paths.GroupsDir })
                 foreach (var f in Directory.EnumerateFiles(d, "*", SearchOption.AllDirectories))

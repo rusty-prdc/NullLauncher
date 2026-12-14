@@ -22,10 +22,14 @@ public sealed class FileProvisioner
         _downloads = downloads;
     }
 
-    public event Action<string, int, int, string>? Progress; // stage, step, total, message
+    /// <summary>Прогресс: instanceId, stage, step, total, message. instanceId важен, когда запускаются две сборки.</summary>
+    public event Action<string, string, int, int, string>? Progress;
+
+    /* AsyncLocal — чтобы параллельные подготовки не перепутали сборки */
+    private static readonly AsyncLocal<string?> CurrentInstance = new();
 
     private void Report(string stage, int step, int total, string message)
-        => Progress?.Invoke(stage, step, total, message);
+        => Progress?.Invoke(CurrentInstance.Value ?? "", stage, step, total, message);
 
     /* ------------------------------------------------------------ цепочка подготовки */
 
@@ -34,6 +38,7 @@ public sealed class FileProvisioner
         string baseVersion, string loader, string? loaderVersion,
         string instanceId, CancellationToken ct)
     {
+        CurrentInstance.Value = instanceId;
         var mc = baseVersion;
 
         // 1. базовая версия Minecraft
@@ -157,16 +162,15 @@ public sealed class FileProvisioner
                 var target = Path.Combine(_paths.LibrariesDir, rel.Replace('/', Path.DirectorySeparatorChar));
                 total++;
 
+                // Файл есть и размер совпадает — считаем скачанным. Хэш проверяет DownloadService,
+                // но только при реальной перекачке: иначе все библиотеки уходили в очередь каждый запуск.
                 var exists = File.Exists(target) &&
-                             (lib.Size == 0 || new FileInfo(target).Length == lib.Size) &&
-                             (lib.Sha1 is null || !_settingsVerify);
-                if (!exists && lib.Url is not null)
-                    pending.Add((lib, target));
-                else if (!exists && lib.Url is null)
-                {
-                    // библиотеки без URL (обычно нативные у старых версий) — пробуем стандартный репозиторий
-                    pending.Add((lib, target));
-                }
+                             (lib.Size == 0 || new FileInfo(target).Length == lib.Size);
+                if (exists) continue;
+                // У натива URL всегда задан классификатором: подставлять libraries.minecraft.net
+                // нельзя — там другой файл (или 404), и игра падала без нативных библиотек.
+                if (lib.Url is null && lib.IsNative) continue;
+                pending.Add((lib, target));
             }
         }
 
@@ -182,8 +186,6 @@ public sealed class FileProvisioner
                 hashAlgo: "sha1", hash: lib.Sha1, ct: ct).ConfigureAwait(false);
         }
     }
-
-    private bool _settingsVerify => true;
 
     private string? BuildUrl(Library lib)
     {

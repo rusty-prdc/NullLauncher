@@ -1,6 +1,5 @@
 ﻿using System.IO;
 using NullLauncher.Core;
-using System.IO;
 
 namespace NullLauncher.Modules;
 
@@ -79,20 +78,24 @@ public static class StorageIpc
             {
                 case "metadata":
                     freed += Database.DatabaseService.Scalar<long>("SELECT COALESCE(SUM(LENGTH(value)),0) FROM api_cache");
-                    Database.DatabaseService.Execute("DELETE FROM api_cache");
                     freed += AppPaths.DirectorySize(s.Paths.MetadataDir);
+                    Database.DatabaseService.Execute("DELETE FROM api_cache");
                     ClearDir(s.Paths.MetadataDir);
                     break;
                 case "modrinth":
+                    freed += AppPaths.DirectorySize(Path.Combine(s.Paths.CacheDir, "modrinth"));
+                    freed += Database.DatabaseService.Scalar<long>(
+                        "SELECT COALESCE(SUM(LENGTH(value)),0) FROM api_cache WHERE key LIKE 'modrinth:%'");
                     ClearDir(Path.Combine(s.Paths.CacheDir, "modrinth"));
-                    freed += ApiCacheBytes();
                     Database.DatabaseService.Execute("DELETE FROM api_cache WHERE key LIKE 'modrinth:%'");
                     break;
                 case "images":
+                    freed += AppPaths.DirectorySize(Path.Combine(s.Paths.CacheDir, "images"));
                     ClearDir(Path.Combine(s.Paths.CacheDir, "images"));
                     break;
                 case "tmp":
-                    ClearDir(s.Paths.TempDir);
+                    // .part принадлежат активным загрузкам — их нельзя удалять на ходу
+                    ClearDir(s.Paths.TempDir, keepPartFiles: true);
                     Directory.CreateDirectory(s.Paths.TempDir);
                     break;
                 case "webview2":
@@ -104,13 +107,16 @@ public static class StorageIpc
         return new { freed = freed, keys };
     }
 
-    private static void ClearDir(string dir)
+    private static void ClearDir(string dir, bool keepPartFiles = false)
     {
         try
         {
             if (!Directory.Exists(dir)) return;
             foreach (var f in Directory.EnumerateFiles(dir, "*", SearchOption.AllDirectories))
+            {
+                if (keepPartFiles && f.EndsWith(".part", StringComparison.OrdinalIgnoreCase)) continue;
                 try { File.Delete(f); } catch { /* ignore */ }
+            }
             foreach (var d in Directory.EnumerateDirectories(dir, "*", SearchOption.AllDirectories))
                 try { Directory.Delete(d, false); } catch { /* ignore */ }
         }

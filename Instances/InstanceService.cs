@@ -23,9 +23,10 @@ public sealed class InstanceService
     public List<InstanceRecord> List()
     {
         var all = InstanceRepository.GetAll();
+        var groups = InstanceRepository.GroupIdsMap();
         foreach (var i in all)
         {
-            i.GroupIds = InstanceRepository.GroupIdsOf(i.Id);
+            i.GroupIds = groups.TryGetValue(i.Id, out var ids) ? ids : new List<string>();
             i.ModCount = CountContent(i.ModsDir);
         }
         return all;

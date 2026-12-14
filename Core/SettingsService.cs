@@ -157,7 +157,9 @@ public sealed class SettingsService
     /// <summary>Полный объект настроек для фронтенда: дефолты + сохранённые значения.</summary>
     public Dictionary<string, object?> Full()
     {
-        var result = SettingsRegistry.Defaults;
+        // копируем дефолты: раньше сюда же писались пользовательские значения, и «сброс настроек»
+        // возвращал не дефолты, а то, что было сохранено до него
+        var result = new Dictionary<string, object?>(SettingsRegistry.Defaults);
         foreach (var (k, v) in Snapshot()) result[k] = v;
         return result;
     }

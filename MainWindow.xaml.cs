@@ -62,8 +62,33 @@ public partial class MainWindow : Window
 
             cw.NavigationCompleted += (_, e) => Log.Info($"UI загружено: {Web.Source} (успех={e.IsSuccess})");
 
-            // Ссылки на modrinth.com и прочие внешние ресурсы из описаний проектов
-            cw.PermissionRequested += (_, e) => e.State = CoreWebView2PermissionState.Allow;
+            // Внутри WebView живёт мост IPC: любая сторонняя страница, загруженная сюда, получила бы
+            // доступ ко всем методам хоста (скачивание файлов, запуск игры, установка обновлений).
+            // Поэтому уходим только внутри своего виртуального хоста, остальные ссылки — в браузер.
+            cw.NavigationStarting += (_, e) =>
+            {
+                if (!Uri.TryCreate(e.Uri, UriKind.Absolute, out var target))
+                {
+                    e.Cancel = true;
+                    return;
+                }
+                if (target.Scheme == Uri.UriSchemeHttps &&
+                    target.Host.Equals("app.nulllauncher.local", StringComparison.OrdinalIgnoreCase))
+                    return;
+                if (target.Scheme == "about")
+                    return; // about:blank при инициализации
+                e.Cancel = true;
+                if (target.Scheme is "http" or "https")
+                    OpenUrl(target.ToString());
+                else
+                    Log.Warn($"Заблокирована навигация UI: {e.Uri}");
+            };
+
+            // Разрешения по умолчанию не выдаём: страницам проекта хватает чтения буфера обмена
+            cw.PermissionRequested += (_, e) =>
+                e.State = e.PermissionKind == CoreWebView2PermissionKind.ClipboardRead
+                    ? CoreWebView2PermissionState.Allow
+                    : CoreWebView2PermissionState.Deny;
 
             Web.Source = new Uri("https://app.nulllauncher.local/index.html");
             Log.Info("WebView2 инициализирован");

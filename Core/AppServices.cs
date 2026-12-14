@@ -40,9 +40,11 @@ public sealed class AppServices
         var dataDir = Settings.Get("dataDir", "");
         if (!string.IsNullOrWhiteSpace(dataDir) && Directory.Exists(dataDir))
         {
+            var previousRoot = Paths.DataRoot;
             if (!string.Equals(dataDir, Paths.DataRoot, StringComparison.OrdinalIgnoreCase))
                 Log.Info($"Папка данных: {Paths.DataRoot} → {dataDir}");
             Paths.SetDataRoot(dataDir);
+            MigrateDatabaseFromPreviousRoot(Paths, previousRoot);
         }
 
         Paths.EnsureCreated();
@@ -73,6 +75,61 @@ public sealed class AppServices
 
         // Rich Presence: стартуем после регистрации IPC, чтобы видно было «В лаунчере»
         Discord.Start();
+    }
+
+    /// <summary>
+    /// При смене папки данных лаунчер раньше просто начинал с пустой базой: аккаунты, группы,
+    /// скины и история запусков пропадали. Теперь база (и папка скинов) переносится в новый корень,
+    /// если там ещё нет своей базы.
+    /// </summary>
+    private static void MigrateDatabaseFromPreviousRoot(AppPaths paths, string previousRoot)
+    {
+        var source = Path.Combine(previousRoot, "database", "launcher.db");
+        var target = paths.DatabaseFile;
+        if (string.Equals(source, target, StringComparison.OrdinalIgnoreCase)) return;
+        if (!File.Exists(source) || File.Exists(target)) return;
+
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+            // SQLite backup, а не копирование файла: база работает в WAL и без checkpoint неполна
+            using (var src = new Microsoft.Data.Sqlite.SqliteConnection(
+                       $"Data Source={source};Mode=ReadOnly;Pooling=False"))
+            using (var dst = new Microsoft.Data.Sqlite.SqliteConnection(
+                       $"Data Source={target};Pooling=False"))
+            {
+                src.Open();
+                dst.Open();
+                src.BackupDatabase(dst);
+            }
+            Log.Info($"База перенесена в новую папку данных: {source} → {target}");
+        }
+        catch (Exception ex)
+        {
+            Log.Warn($"Не удалось перенести базу в новую папку данных: {ex.Message}");
+            return;
+        }
+
+        // скины офлайн-аккаунтов лежат рядом с базой и привязаны к её записям
+        var oldSkins = Path.Combine(previousRoot, "skins");
+        if (!Directory.Exists(oldSkins) || Directory.Exists(paths.SkinsDir)) return;
+        try
+        {
+            CopyDirectory(oldSkins, paths.SkinsDir);
+            Log.Info("Скины перенесены в новую папку данных");
+        }
+        catch (Exception ex) { Log.Warn($"Скины не перенесены: {ex.Message}"); }
+    }
+
+    private static void CopyDirectory(string src, string dst)
+    {
+        Directory.CreateDirectory(dst);
+        foreach (var file in Directory.EnumerateFiles(src, "*", SearchOption.AllDirectories))
+        {
+            var target = Path.Combine(dst, Path.GetRelativePath(src, file));
+            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+            File.Copy(file, target, true);
+        }
     }
 
     private static LogLevel ParseLevel(string s) => s.ToLowerInvariant() switch

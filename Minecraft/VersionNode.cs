@@ -92,7 +92,7 @@ public sealed class VersionNode
     public static VersionNode Load(string path)
     {
         var node = new VersionNode { FilePath = path };
-        var doc = JsonDocument.Parse(File.ReadAllText(path));
+        using var doc = JsonDocument.Parse(File.ReadAllText(path));
         node.Raw = doc.RootElement.Clone().Deserialize<JsonObject>(Core.IpcRouter.JsonOptions) ?? new JsonObject();
         ParseInto(doc.RootElement, node);
         return node;
@@ -160,6 +160,13 @@ public sealed class VersionNode
                 if (lib.Url is null) lib.Url = Get(l, "url");
                 if (lib.Sha1 is null) lib.Sha1 = Get(l, "sha1");
                 if (lib.Size == 0 && l.TryGetProperty("size", out var lsize)) lib.Size = lsize.GetInt64();
+
+                var extract = new Dictionary<string, string>();
+                if (l.TryGetProperty("extract", out var ex))
+                    foreach (var e2 in ex.EnumerateObject())
+                        extract[e2.Name] = e2.Value.GetString() ?? "";
+                lib.Extract = extract;
+
                 if (l.TryGetProperty("downloads", out var ldl))
                 {
                     if (ldl.TryGetProperty("artifact", out var art))
@@ -168,44 +175,57 @@ public sealed class VersionNode
                         lib.Sha1 = Get(art, "sha1");
                         if (art.TryGetProperty("size", out var s2)) lib.Size = s2.GetInt64();
                     }
-                    if (ldl.TryGetProperty("classifiers", out var cls))
+
+                    // Старые версии (≤1.12): нативный jar лежит отдельным классификатором того же
+                    // элемента, а не отдельной библиотекой. Раньше его url/size/хэш затирали данные
+                    // артефакта, главный jar не попадал в classpath, а нативы не распаковывались.
+                    if (ldl.TryGetProperty("classifiers", out var cls) &&
+                        TryPickWindowsClassifier(cls, out var classifierName, out var nativeClassifier))
                     {
-                        foreach (var c in cls.EnumerateObject())
+                        var nativeLib = new Library
                         {
-                            if (c.Name == "natives-windows" || c.Name == "natives-windows-64" || c.Name == "natives-windows-32")
-                            {
-                                lib.Natives.Add(c.Name);
-                                var nat = c.Value;
-                                if (nat.TryGetProperty("url", out var u)) lib.Url ??= u.GetString();
-                                if (nat.TryGetProperty("sha1", out var sh)) lib.Sha1 ??= sh.GetString();
-                                if (nat.TryGetProperty("size", out var sz)) lib.Size = sz.GetInt64();
-                                lib.IsNative = true;
-                                if (c.Name == "natives-windows-64") lib.Classifier = "natives-windows-64";
-                                if (c.Name == "natives-windows-32") lib.Classifier = "natives-windows-32";
-                                if (c.Name == "natives-windows") lib.Classifier = "natives-windows";
-                            }
-                        }
+                            Name = lib.Name + ":" + classifierName,
+                            Url = Get(nativeClassifier, "url"),
+                            Sha1 = Get(nativeClassifier, "sha1"),
+                            IsNative = true,
+                            Classifier = classifierName,
+                            Rules = lib.Rules,
+                            Extract = extract,
+                        };
+                        if (nativeClassifier.TryGetProperty("size", out var nsz)) nativeLib.Size = nsz.GetInt64();
+                        if (nativeLib.Url is not null) v.Libraries.Add(nativeLib);
                     }
                 }
-                if (l.TryGetProperty("natives", out var natObj))
-                {
-                    foreach (var c in natObj.EnumerateObject())
-                    {
-                        if (c.Value.GetString()?.Contains("windows") == true)
-                        {
-                            lib.IsNative = true;
-                            lib.Natives.Add(c.Name);
-                            lib.Classifier = c.Value.GetString();
-                        }
-                    }
-                    if (l.TryGetProperty("extract", out var ex))
-                        foreach (var e2 in ex.EnumerateObject())
-                            lib.Extract[e2.Name] = e2.Value.GetString() ?? "";
-                }
+
                 if (string.IsNullOrEmpty(lib.Name)) continue;
                 v.Libraries.Add(lib);
             }
         }
+    }
+
+    /// <summary>Выбирает windows-натив из downloads.classifiers: 64-битный в приоритете.</summary>
+    private static bool TryPickWindowsClassifier(JsonElement classifiers, out string pickedName, out JsonElement picked)
+    {
+        pickedName = "";
+        picked = default;
+        var bestScore = 0;
+        foreach (var c in classifiers.EnumerateObject())
+        {
+            var score = c.Name switch
+            {
+                "natives-windows-64" => 3,
+                "natives-windows" => 2,
+                "natives-windows-32" => 1,
+                _ => 0,
+            };
+            if (score > bestScore && c.Value.ValueKind == JsonValueKind.Object)
+            {
+                bestScore = score;
+                pickedName = c.Name;
+                picked = c.Value;
+            }
+        }
+        return bestScore > 0;
     }
 
     private static string? Get(JsonElement e, string key)

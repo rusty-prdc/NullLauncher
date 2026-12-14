@@ -33,9 +33,12 @@ public static class HttpFactory
 
         if (_handler is null || _signature != sig)
         {
-            _handler?.Dispose();
+            // Старый handler нельзя закрывать сразу: активные HttpClient ещё держат его пул
+            // соединений, и немедленный Dispose давал ObjectDisposedException в параллельных запросах.
+            var previous = _handler;
             _handler = BuildHandler(s);
             _signature = sig;
+            if (previous is not null) _ = DisposeLaterAsync(previous);
         }
 
         var client = new HttpClient(_handler, disposeHandler: false)
@@ -44,6 +47,13 @@ public static class HttpFactory
         };
         client.DefaultRequestHeaders.UserAgent.ParseAdd(UserAgent);
         return client;
+    }
+
+    /// <summary>Закрывает заменённый handler, когда запросы, начатые с ним, уже завершились.</summary>
+    private static async Task DisposeLaterAsync(SocketsHttpHandler handler)
+    {
+        await Task.Delay(TimeSpan.FromSeconds(60)).ConfigureAwait(false);
+        try { handler.Dispose(); } catch { /* уже закрыт */ }
     }
 
     private static SocketsHttpHandler BuildHandler(Core.AppServices s)
